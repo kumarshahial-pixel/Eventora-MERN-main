@@ -75,7 +75,7 @@ const releasePaymentHold = async (bookingId, expiredBefore) => {
 
     const booking = await Booking.findOneAndUpdate(
         { _id: bookingId, status: 'pending', paymentHoldUntil },
-        { $set: { status: 'cancelled', paymentHoldUntil: null } },
+        { $set: { status: 'cancelled', paymentHoldUntil: null, seatsReserved: false } },
         { new: true }
     );
     if (!booking) return false;

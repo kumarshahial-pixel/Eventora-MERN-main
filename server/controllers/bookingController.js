@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const QRCode = require('qrcode');
 const Booking = require('../models/Booking');
 const Event = require('../models/Event');
@@ -20,7 +21,7 @@ const {
 } = require('../utils/eventSlots');
 const { ensureSeatTypes } = require('../utils/seatTypes');
 
-const generateOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
+const generateOTP = () => crypto.randomInt(100000, 1000000).toString();
 const paymentHoldDurationMs = 15 * 60 * 1000;
 
 const getSeatTypePrice = (event, seatTypeName) => {
@@ -70,17 +71,17 @@ const sendBookingConfirmationEmail = async (bookingId) => {
     }
 };
 
-const sendBookingCancellationNotice = async (bookingId, cancelledSeats = []) => {
+const sendBookingCancellationNotice = async (bookingId, cancelledSeats = [], isRejection = false) => {
     try {
         const booking = await Booking.findById(bookingId)
             .populate('userId', 'name email')
             .populate('eventId');
-        if (!booking || (!cancelledSeats.length && booking.status !== 'cancelled')) return false;
+        if (!booking || (!cancelledSeats.length && booking.status !== 'cancelled' && booking.status !== 'rejected')) return false;
 
-        await sendBookingCancellationEmail(booking, { cancelledSeats });
+        await sendBookingCancellationEmail(booking, { cancelledSeats, isRejection });
         return true;
     } catch (error) {
-        console.error('Booking cancelled, but cancellation email could not be sent:', error.message);
+        console.error('Booking cancellation email could not be sent:', error.message);
         return false;
     }
 };
@@ -90,7 +91,17 @@ const validateBookingDetails = (body, event, slot, seatTypeName) => {
     const seatNumbers = requestedSeats.map(Number);
     const requestedSeatTypes = Array.isArray(body.seatTypeDetails) ? body.seatTypeDetails : [];
     const seatTypeDetails = seatNumbers.map((seat) => {
-        const requestedType = requestedSeatTypes.find((detail) => Number(detail.seat) === seat)?.type || seatTypeName;
+        let requestedType = requestedSeatTypes.find((detail) => Number(detail.seat) === seat)?.type || seatTypeName;
+        if (!requestedType && Array.isArray(event.seatTypes) && event.seatTypes.length) {
+            let start = 1;
+            const inferred = event.seatTypes.find((st) => {
+                const end = start + (Number(st.totalSeats) || 0) - 1;
+                const match = seat >= start && seat <= end;
+                start = end + 1;
+                return match;
+            });
+            requestedType = inferred?.name || event.seatTypes[0].name;
+        }
         const matchedType = event.seatTypes?.find((type) => type.name === requestedType);
         const range = getSeatTypeRange(event, requestedType);
         if (!matchedType || (range && (seat < range.start || seat > range.end))) return null;
@@ -127,10 +138,15 @@ const validateBookingDetails = (body, event, slot, seatTypeName) => {
 exports.sendBookingOTP = async (req, res) => {
     try {
         const otp = generateOTP();
-        await OTP.findOneAndDelete({ email: req.user.email, action: 'event_booking' });
+        await OTP.deleteMany({ email: req.user.email, action: 'event_booking' });
         await OTP.create({ email: req.user.email, otp, action: 'event_booking' });
-        await sendOTPEmail(req.user.email, otp, 'event_booking');
-        res.json({ message: 'OTP sent successfully' });
+        const emailResult = await sendOTPEmail(req.user.email, otp, 'event_booking');
+        res.json({
+            message: emailResult?.devFallback
+                ? 'SMTP not configured — use the development OTP shown below or in the server console.'
+                : 'Booking OTP sent to your email',
+            ...(emailResult?.devFallback ? { devOtp: otp } : {})
+        });
     } catch (error) {
         res.status(500).json({ message: 'Error sending OTP', error: error.message });
     }
@@ -141,7 +157,20 @@ exports.bookEvent = async (req, res) => {
     let reservedSeatCount = 0;
     try {
         await expirePaymentHolds();
-        const { eventId, paymentMethod, seatType } = req.body;
+        const { eventId, paymentMethod, seatType, otp } = req.body;
+
+        if (!otp || !String(otp).trim()) {
+            return res.status(400).json({ message: 'Booking OTP is required. Please request and enter the OTP sent to your email.' });
+        }
+
+        const validOTP = await OTP.findOne({
+            email: req.user.email,
+            otp: String(otp).trim(),
+            action: 'event_booking'
+        });
+        if (!validOTP) {
+            return res.status(400).json({ message: 'Invalid or expired booking OTP' });
+        }
 
         const event = await Event.findById(eventId);
         if (!event) return res.status(404).json({ message: 'Event not found' });
@@ -158,41 +187,18 @@ exports.bookEvent = async (req, res) => {
         }
 
         const dateFilter = bookingSlotDateFilter(event, slotDate);
-        const existingBooking = await Booking.findOne({ userId: req.user.id, eventId, ...dateFilter });
-        if (existingBooking?.status === 'confirmed') {
-            return res.status(400).json({ message: 'Already booked' });
-        }
-        if (existingBooking?.status === 'pending') {
-            if (existingBooking.paymentHoldUntil) {
-                return res.status(409).json({ message: 'A payment is already in progress for this event' });
-            }
-            const seatTaken = await Booking.exists({
-                eventId,
-                $and: [
-                    dateFilter,
-                    { $or: [
-                        { selectedSeat: { $in: seatNumbers } },
-                        { selectedSeats: { $in: seatNumbers } }
-                    ] }
-                ],
-                status: { $in: ['confirmed', 'pending'] },
-                _id: { $ne: existingBooking._id }
+        const existingBooking = await Booking.findOne({
+            userId: req.user.id,
+            eventId,
+            ...dateFilter,
+            status: { $in: ['confirmed', 'pending'] }
+        });
+        if (existingBooking) {
+            return res.status(409).json({
+                message: existingBooking.status === 'confirmed'
+                    ? 'You already have a confirmed booking for this event date'
+                    : 'You already have a pending booking request for this event date'
             });
-            if (seatTaken) return res.status(409).json({ message: 'That seat is already booked. Please choose another seat.' });
-            const reservedEvent = await reserveEventSlotSeats(event, slot, seatNumbers.length);
-            if (!reservedEvent) return res.status(409).json({ message: 'Not enough seats remain for this date' });
-            reservedSlotDate = slotDate;
-            reservedSeatCount = seatNumbers.length;
-            existingBooking.selectedSeat = seatNumbers[0];
-            existingBooking.selectedSeats = seatNumbers;
-            existingBooking.attendees = attendeeDetails;
-            existingBooking.seatTypeDetails = seatTypeDetails;
-            existingBooking.slotDate = slotDate;
-            existingBooking.status = 'confirmed';
-            await existingBooking.save();
-            reservedSeatCount = 0;
-            const emailSent = await sendBookingConfirmationEmail(existingBooking._id);
-            return res.status(200).json({ message: 'Booking confirmed successfully', booking: existingBooking, emailSent });
         }
 
         const seatTaken = await Booking.exists({
@@ -219,7 +225,8 @@ exports.bookEvent = async (req, res) => {
             selectedSeat: seatNumbers[0],
             selectedSeats: seatNumbers,
             attendees: attendeeDetails,
-            status: 'confirmed',
+            status: 'pending',
+            seatsReserved: true,
             paymentStatus: 'not_paid',
             paymentMethod: bookingAmount > 0 ? 'cash' : 'free',
             seatType: new Set(seatTypeDetails.map((detail) => detail.type)).size === 1 ? seatTypeDetails[0]?.type || '' : 'Mixed',
@@ -227,9 +234,12 @@ exports.bookEvent = async (req, res) => {
             amount: bookingAmount
         });
 
+        await OTP.deleteOne({ _id: validOTP._id });
         reservedSeatCount = 0;
-        const emailSent = await sendBookingConfirmationEmail(booking._id);
-        res.status(201).json({ message: 'Booking confirmed successfully', booking, emailSent });
+        res.status(201).json({
+            message: 'Booking request submitted! Awaiting admin approval.',
+            booking
+        });
     } catch (error) {
         if (reservedSeatCount > 0 && reservedSlotDate) {
             await restoreEventSlotSeats(req.body.eventId, reservedSlotDate, reservedSeatCount).catch(() => {});
@@ -504,35 +514,143 @@ exports.confirmBooking = async (req, res) => {
         if (booking.paymentMethod === 'razorpay') {
             return res.status(400).json({ message: 'Online bookings can only be confirmed after payment verification' });
         }
-
+        if (booking.status === 'cancelled' || booking.status === 'rejected') {
+            return res.status(400).json({ message: `Cannot confirm a ${booking.status} booking` });
+        }
         if (booking.status === 'confirmed') {
             const emailSent = await sendBookingConfirmationEmail(booking._id);
             return res.status(400).json({ message: 'Booking is already confirmed', emailSent });
         }
 
         const event = await Event.findById(booking.eventId._id);
+        if (!event) return res.status(404).json({ message: 'Event not found' });
+
         const seatCount = booking.selectedSeats?.length || 1;
         const slotDate = normalizeSlotDate(booking.slotDate || event.date);
         const slot = getEventSlot(event, slotDate);
-        if (!slot || slot.availableSeats < seatCount) return res.status(400).json({ message: 'No seats available to confirm this booking date' });
+        let newlyReserved = false;
 
-        const reservedEvent = await reserveEventSlotSeats(event, slot, seatCount);
-        if (!reservedEvent) return res.status(400).json({ message: 'No seats available to confirm this booking date' });
+        if (!booking.seatsReserved) {
+            if (!slot || slot.availableSeats < seatCount) {
+                return res.status(400).json({ message: 'No seats available to confirm this booking date' });
+            }
+            const reservedEvent = await reserveEventSlotSeats(event, slot, seatCount);
+            if (!reservedEvent) {
+                return res.status(400).json({ message: 'No seats available to confirm this booking date' });
+            }
+            newlyReserved = true;
+            booking.seatsReserved = true;
+        }
 
         booking.status = 'confirmed';
         booking.slotDate = slotDate;
-        if (paymentStatus) {
+        if (paymentStatus && ['paid', 'not_paid'].includes(paymentStatus)) {
             booking.paymentStatus = paymentStatus;
         }
         try {
             await booking.save();
         } catch (error) {
-            await restoreEventSlotSeats(event._id, slotDate, seatCount);
+            if (newlyReserved) {
+                await restoreEventSlotSeats(event._id, slotDate, seatCount);
+            }
             throw error;
         }
 
         const emailSent = await sendBookingConfirmationEmail(booking._id);
         res.json({ message: 'Booking confirmed successfully', booking, emailSent });
+    } catch (error) {
+        res.status(500).json({ message: 'Server Error', error: error.message });
+    }
+};
+
+exports.rejectBooking = async (req, res) => {
+    try {
+        const booking = await Booking.findById(req.params.id).populate('userId').populate('eventId');
+        if (!booking) return res.status(404).json({ message: 'Booking not found' });
+        if (booking.status === 'rejected') {
+            return res.status(400).json({ message: 'Booking is already rejected' });
+        }
+        if (booking.status === 'cancelled') {
+            return res.status(400).json({ message: 'Cannot reject a cancelled booking' });
+        }
+
+        const shouldRestoreSeats = booking.seatsReserved !== false && ['pending', 'confirmed'].includes(booking.status);
+        booking.status = 'rejected';
+        booking.seatsReserved = false;
+        booking.paymentHoldUntil = null;
+        await booking.save();
+
+        if (shouldRestoreSeats && booking.eventId) {
+            const seatCount = booking.selectedSeats?.length || 1;
+            await restoreEventSlotSeats(booking.eventId._id, booking.slotDate || booking.eventId.date, seatCount);
+        }
+
+        const emailSent = await sendBookingCancellationNotice(booking._id, [], true);
+        res.json({ message: 'Booking rejected successfully', booking, emailSent });
+    } catch (error) {
+        res.status(500).json({ message: 'Server Error', error: error.message });
+    }
+};
+
+exports.updatePaymentStatus = async (req, res) => {
+    try {
+        const { paymentStatus } = req.body;
+        if (!['paid', 'not_paid'].includes(paymentStatus)) {
+            return res.status(400).json({ message: 'Invalid payment status. Must be paid or not_paid.' });
+        }
+
+        const booking = await Booking.findById(req.params.id).populate('userId', 'name email').populate('eventId');
+        if (!booking) return res.status(404).json({ message: 'Booking not found' });
+        if (booking.status === 'cancelled' || booking.status === 'rejected') {
+            return res.status(400).json({ message: `Cannot update payment for a ${booking.status} booking` });
+        }
+
+        booking.paymentStatus = paymentStatus;
+        await booking.save();
+
+        res.json({ message: `Payment status updated to ${paymentStatus.replace('_', ' ')}`, booking });
+    } catch (error) {
+        res.status(500).json({ message: 'Server Error', error: error.message });
+    }
+};
+
+exports.getAdminAnalytics = async (req, res) => {
+    try {
+        await expirePaymentHolds();
+        const [totalEvents, bookings] = await Promise.all([
+            Event.countDocuments(),
+            Booking.find().select('status paymentStatus amount userId').lean()
+        ]);
+
+        let pendingBookings = 0;
+        let confirmedBookings = 0;
+        let rejectedBookings = 0;
+        let cancelledBookings = 0;
+        let totalRevenue = 0;
+        const paidClientIds = new Set();
+
+        for (const booking of bookings) {
+            if (booking.status === 'pending') pendingBookings += 1;
+            else if (booking.status === 'confirmed') confirmedBookings += 1;
+            else if (booking.status === 'rejected') rejectedBookings += 1;
+            else if (booking.status === 'cancelled') cancelledBookings += 1;
+
+            if (booking.status === 'confirmed' && booking.paymentStatus === 'paid') {
+                totalRevenue += Number(booking.amount) || 0;
+                if (booking.userId) paidClientIds.add(String(booking.userId));
+            }
+        }
+
+        res.json({
+            totalEvents,
+            totalBookings: bookings.length,
+            pendingBookings,
+            confirmedBookings,
+            rejectedBookings,
+            cancelledBookings,
+            totalRevenue,
+            paidClients: paidClientIds.size
+        });
     } catch (error) {
         res.status(500).json({ message: 'Server Error', error: error.message });
     }
@@ -598,8 +716,11 @@ exports.cancelBookingSeats = async (req, res) => {
         const cancelledSeatSet = new Set(requestedSeats);
         const remainingSeats = seats.filter((seat) => !cancelledSeatSet.has(seat));
         const remainingAttendees = (booking.attendees || []).filter((attendee) => !cancelledSeatSet.has(attendee.seat));
+        const remainingSeatDetails = (booking.seatTypeDetails || []).filter((detail) => !cancelledSeatSet.has(detail.seat));
         const remainingAmount = remainingSeats.length
-            ? Math.round(event.ticketPrice * remainingSeats.length * 100) / 100
+            ? (remainingSeatDetails.length === remainingSeats.length
+                ? remainingSeatDetails.reduce((sum, detail) => sum + (Number(detail.price) || 0), 0)
+                : Math.round(event.ticketPrice * remainingSeats.length * 100) / 100)
             : 0;
         const updatedBooking = await Booking.findOneAndUpdate(
             { _id: booking._id, status: 'confirmed', selectedSeats: booking.selectedSeats, selectedSeat: booking.selectedSeat },
@@ -608,8 +729,10 @@ exports.cancelBookingSeats = async (req, res) => {
                     selectedSeats: remainingSeats,
                     selectedSeat: remainingSeats[0] || null,
                     attendees: remainingAttendees,
+                    seatTypeDetails: remainingSeatDetails,
                     amount: remainingAmount,
-                    status: remainingSeats.length ? 'confirmed' : 'cancelled'
+                    status: remainingSeats.length ? 'confirmed' : 'cancelled',
+                    seatsReserved: remainingSeats.length > 0
                 }
             },
             { new: true, runValidators: true }
@@ -639,7 +762,9 @@ exports.cancelBooking = async (req, res) => {
         if (booking.userId.toString() !== req.user.id && req.user.role !== 'admin') {
             return res.status(403).json({ message: 'Not authorized' });
         }
-        if (booking.status === 'cancelled') return res.status(400).json({ message: 'Already cancelled' });
+        if (booking.status === 'cancelled' || booking.status === 'rejected') {
+            return res.status(400).json({ message: `Booking is already ${booking.status}` });
+        }
 
         if (booking.status === 'pending' && booking.paymentHoldUntil) {
             const released = await releasePaymentHold(booking._id);
@@ -648,13 +773,14 @@ exports.cancelBooking = async (req, res) => {
             return res.json({ message: 'Booking cancelled successfully', emailSent });
         }
 
-        const wasConfirmed = booking.status === 'confirmed';
+        const shouldRestoreSeats = booking.seatsReserved !== false && ['confirmed', 'pending'].includes(booking.status);
 
         booking.status = 'cancelled';
+        booking.seatsReserved = false;
         await booking.save();
 
-        // Only restore the seat if it was actually confirmed and deducted
-        if (wasConfirmed) {
+        // Restore seats if they were reserved by this booking
+        if (shouldRestoreSeats) {
             const event = await Event.findById(booking.eventId);
             if (event) {
                 const seatCount = booking.selectedSeats?.length || 1;

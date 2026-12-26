@@ -17,7 +17,7 @@ const profileImageExtensions = {
     'image/webp': '.webp'
 };
 
-const generateOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
+const generateOTP = () => crypto.randomInt(100000, 1000000).toString();
 
 const isStrongPassword = (password) => {
     if (typeof password !== 'string') return false;
@@ -58,12 +58,14 @@ exports.register = async (req, res) => {
         }
 
         user = await User.findOne({ email: cleanEmail });
-        if (user) return res.status(400).json({ message: 'User already exists' });
+        if (user && user.isVerified && !user.isDeleted) {
+            return res.status(400).json({ message: 'User already exists' });
+        }
 
         const salt = await bcrypt.genSalt(10);
         const hashedPassword = await bcrypt.hash(password, salt);
 
-        let profileImage = '';
+        let profileImage = user?.profileImage || '';
         if (req.file) {
             const extension = profileImageExtensions[req.file.mimetype];
             if (!extension) {
@@ -78,31 +80,50 @@ exports.register = async (req, res) => {
             profileImage = `/uploads/profiles/${fileName}`;
         }
 
-        user = await User.create({
-            name: cleanName,
-            email: cleanEmail,
-            phone: cleanPhone,
-            profileImage,
-            password: hashedPassword,
-            role: 'user', // Hardcoded to prevent frontend passing role
-            isVerified: false
-        });
+        const isNewUser = !user;
+        if (user) {
+            user.name = cleanName;
+            user.phone = cleanPhone;
+            user.profileImage = profileImage;
+            user.password = hashedPassword;
+            user.isDeleted = false;
+            user.deletedAt = null;
+            await user.save();
+        } else {
+            user = await User.create({
+                name: cleanName,
+                email: cleanEmail,
+                phone: cleanPhone,
+                profileImage,
+                password: hashedPassword,
+                role: 'user', // Hardcoded to prevent frontend passing role
+                isVerified: false
+            });
+        }
 
         const otp = generateOTP();
+        await OTP.deleteMany({ email: cleanEmail, action: 'account_verification' });
         await OTP.create({ email: cleanEmail, otp, action: 'account_verification' });
+        let emailResult;
         try {
-            await sendOTPEmail(cleanEmail, otp, 'account_verification');
+            emailResult = await sendOTPEmail(cleanEmail, otp, 'account_verification');
         } catch (emailError) {
             await OTP.deleteOne({ email: cleanEmail, otp, action: 'account_verification' });
+            if (isNewUser) {
+                await User.deleteOne({ _id: user._id }).catch(() => {});
+            }
             return res.status(500).json({
                 message: 'Failed to send verification email. Please check Gmail SMTP credentials in server/.env.'
             });
         }
 
         res.status(201).json({
-            message: 'OTP sent to email. Please verify.',
+            message: emailResult?.devFallback
+                ? 'SMTP not configured — use the development OTP shown below or in the server console.'
+                : 'OTP sent to email. Please verify.',
             email: user.email,
-            profileImage: user.profileImage
+            profileImage: user.profileImage,
+            ...(emailResult?.devFallback ? { devOtp: otp } : {})
         });
     } catch (error) {
         if (uploadedProfileImagePath && !user) {
@@ -117,7 +138,7 @@ exports.login = async (req, res) => {
         const { email, password } = req.body;
         const cleanEmail = String(email || '').trim().toLowerCase();
         const user = await User.findOne({ email: cleanEmail });
-        if (!user) return res.status(400).json({ message: 'Invalid credentials' });
+        if (!user || user.isDeleted) return res.status(400).json({ message: 'Invalid credentials' });
 
         const isMatch = await bcrypt.compare(password, user.password);
         if (!isMatch) return res.status(400).json({ message: 'Invalid credentials' });
@@ -126,8 +147,13 @@ exports.login = async (req, res) => {
             const otp = generateOTP();
             await OTP.findOneAndDelete({ email: user.email, action: 'account_verification' });
             await OTP.create({ email: user.email, otp, action: 'account_verification' });
-            await sendOTPEmail(user.email, otp, 'account_verification');
-            return res.status(403).json({ message: 'Account not verified', needsVerification: true, email: user.email });
+            const emailResult = await sendOTPEmail(user.email, otp, 'account_verification');
+            return res.status(403).json({
+                message: 'Account not verified',
+                needsVerification: true,
+                email: user.email,
+                ...(emailResult?.devFallback ? { devOtp: otp } : {})
+            });
         }
 
         res.json({
@@ -235,8 +261,9 @@ exports.forgotPassword = async (req, res) => {
         await OTP.findOneAndDelete({ email: cleanEmail, action: 'password_reset' });
         await OTP.create({ email: cleanEmail, otp, action: 'password_reset' });
 
+        let emailResult;
         try {
-            await sendOTPEmail(cleanEmail, otp, 'password_reset');
+            emailResult = await sendOTPEmail(cleanEmail, otp, 'password_reset');
         } catch (emailError) {
             await OTP.deleteOne({ email: cleanEmail, otp, action: 'password_reset' });
             return res.status(500).json({
@@ -245,8 +272,11 @@ exports.forgotPassword = async (req, res) => {
         }
 
         res.json({
-            message: 'Password reset OTP sent to your email.',
-            email: cleanEmail
+            message: emailResult?.devFallback
+                ? 'SMTP not configured — use the development OTP shown below or in the server console.'
+                : 'Password reset OTP sent to your email.',
+            email: cleanEmail,
+            ...(emailResult?.devFallback ? { devOtp: otp } : {})
         });
     } catch (error) {
         res.status(500).json({ message: 'Server Error', error: error.message });
@@ -313,6 +343,25 @@ exports.resetPassword = async (req, res) => {
 
         res.json({
             message: 'Password reset successfully. Please log in with your new password.'
+        });
+    } catch (error) {
+        res.status(500).json({ message: 'Server Error', error: error.message });
+    }
+};
+
+exports.getMe = async (req, res) => {
+    try {
+        const user = await User.findById(req.user._id).select('-password');
+        if (!user || user.isDeleted) {
+            return res.status(404).json({ message: 'User not found' });
+        }
+        res.json({
+            _id: user.id,
+            name: user.name,
+            email: user.email,
+            phone: user.phone || '',
+            profileImage: user.profileImage,
+            role: user.role
         });
     } catch (error) {
         res.status(500).json({ message: 'Server Error', error: error.message });

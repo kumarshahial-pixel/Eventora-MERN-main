@@ -22,7 +22,3 @@ pnpm-debug.log*
 .idea/
 .DS_Store
 Thumbs.db
-
-dfd.png
-fc.png
-.env.example

@@ -15,6 +15,7 @@ import {
     FaMoneyBillWave
 } from 'react-icons/fa';
 import { AuthContext } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import api from '../utils/axios';
 
 const loadRazorpayCheckout = () => new Promise((resolve) => {
@@ -85,6 +86,7 @@ const BookingPage = () => {
     const { id } = useParams();
     const navigate = useNavigate();
     const { user } = useContext(AuthContext);
+    const { showToast } = useToast();
     const [event, setEvent] = useState(null);
     const [selectedSlotDate, setSelectedSlotDate] = useState('');
     const [bookedSeats, setBookedSeats] = useState([]);
@@ -93,9 +95,13 @@ const BookingPage = () => {
     const [partySize, setPartySize] = useState(1);
     const [selectedSeats, setSelectedSeats] = useState([]);
     const [attendees, setAttendees] = useState([]);
-    const [paymentChoice, setPaymentChoice] = useState('online');
+    const [paymentChoice, setPaymentChoice] = useState('cash');
     const [selectedSeatType, setSelectedSeatType] = useState('');
     const [upiQrPayment, setUpiQrPayment] = useState(null);
+    const [bookingOtp, setBookingOtp] = useState('');
+    const [bookingOtpSent, setBookingOtpSent] = useState(false);
+    const [bookingOtpLoading, setBookingOtpLoading] = useState(false);
+    const [devOtpHint, setDevOtpHint] = useState('');
     const [loading, setLoading] = useState(true);
     const [bookingLoading, setBookingLoading] = useState(false);
     const [showReview, setShowReview] = useState(false);
@@ -251,7 +257,29 @@ const BookingPage = () => {
         }
         setError('');
         setUpiQrPayment(null);
+        setBookingOtp('');
+        setBookingOtpSent(false);
+        setDevOtpHint('');
         setShowReview(true);
+    };
+
+    const handleSendBookingOTP = async () => {
+        setBookingOtpLoading(true);
+        setError('');
+        try {
+            const { data } = await api.post('/bookings/send-otp');
+            setBookingOtpSent(true);
+            if (data.devOtp) {
+                setDevOtpHint(data.devOtp);
+            }
+            showToast(data.devOtp ? `Dev OTP generated: ${data.devOtp}` : 'Booking OTP sent to your email!', 'success');
+        } catch (requestError) {
+            const message = requestError.response?.data?.message || 'Could not send booking OTP. Please try again.';
+            setError(message);
+            showToast(message, 'error');
+        } finally {
+            setBookingOtpLoading(false);
+        }
     };
 
     const handleVerifyUpiPayment = async () => {
@@ -302,18 +330,30 @@ const BookingPage = () => {
             };
 
             if (total === 0 || paymentChoice === 'cash') {
+                if (!bookingOtpSent) {
+                    await handleSendBookingOTP();
+                    setBookingLoading(false);
+                    return;
+                }
+                if (!bookingOtp.trim() || bookingOtp.trim().length !== 6) {
+                    setError('Please enter the 6-digit OTP sent to your email.');
+                    showToast('Please enter the 6-digit OTP.', 'error');
+                    setBookingLoading(false);
+                    return;
+                }
+
                 const { data } = await api.post('/bookings', {
                     ...bookingPayload,
-                    paymentMethod: total === 0 ? 'free' : 'cash'
+                    paymentMethod: total === 0 ? 'free' : 'cash',
+                    otp: bookingOtp.trim()
                 });
-                setBookingStatus(data.booking?.status || 'confirmed');
+                setBookingStatus(data.booking?.status || 'pending');
                 setBookedSeats((current) => [...current, ...selectedSeats]);
-                setSuccessMsg(total === 0 ? 'Free booking confirmed!' : 'Booking confirmed. Pay in cash at the venue.');
+                setSuccessMsg(data.message || 'Booking request submitted! Awaiting admin approval.');
+                showToast(data.message || 'Booking request submitted!', 'success');
                 setShowReview(false);
                 setBookingLoading(false);
-                if (data.booking?.status === 'confirmed') {
-                    navigate('/payment-success', { replace: true, state: { bookingId: data.booking._id } });
-                }
+                navigate('/my-bookings', { replace: true });
                 return;
             }
 
@@ -716,6 +756,47 @@ const BookingPage = () => {
                                     return <div key={seat}><span>Seat {seat}: {attendee?.name}</span><span>{attendee?.gender} · Age {attendee?.age}</span></div>;
                                 })}
                             </div>
+
+                            {(!requiresPayment || paymentChoice === 'cash') && (
+                                <div className="mt-4 rounded-xl border border-teal-200 bg-teal-50/70 p-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div>
+                                            <p className="text-xs font-bold uppercase tracking-wider text-teal-800">2FA Email Verification</p>
+                                            <p className="text-xs text-slate-600">Verify with a 6-digit OTP to submit your booking request.</p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={handleSendBookingOTP}
+                                            disabled={bookingOtpLoading}
+                                            className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-60"
+                                        >
+                                            {bookingOtpLoading ? 'Sending...' : bookingOtpSent ? 'Resend OTP' : 'Send OTP'}
+                                        </button>
+                                    </div>
+                                    {devOtpHint && (
+                                        <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900">
+                                            Development Mode (SMTP not configured): Your OTP is <strong className="tracking-widest">{devOtpHint}</strong>
+                                        </p>
+                                    )}
+                                    {bookingOtpSent && (
+                                        <div className="mt-3">
+                                            <label htmlFor="booking-otp-input" className="block text-xs font-bold text-slate-700 mb-1">Enter 6-digit OTP</label>
+                                            <input
+                                                id="booking-otp-input"
+                                                type="text"
+                                                inputMode="numeric"
+                                                maxLength={6}
+                                                placeholder="6-digit OTP"
+                                                value={bookingOtp}
+                                                onChange={(e) => setBookingOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-center text-base font-bold tracking-[0.35em] text-slate-900 focus:border-teal-600 focus:outline-none"
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+
+                            {error && <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700" role="alert">{error}</p>}
                             <div className="eventora-review-total"><span>Total</span><strong>{total === 0 ? 'Free' : `₹${total}`}</strong></div>
                         </div>
                         <div className="eventora-review-actions">
@@ -724,15 +805,17 @@ const BookingPage = () => {
                                 type="button"
                                 className="eventora-review-confirm"
                                 onClick={paymentChoice === 'upi_qr' && upiQrPayment ? handleVerifyUpiPayment : handleConfirmBooking}
-                                disabled={bookingLoading}
+                                disabled={bookingLoading || bookingOtpLoading}
                             >
-                                {bookingLoading
+                                {bookingLoading || bookingOtpLoading
                                     ? 'Processing...'
                                     : paymentChoice === 'upi_qr' && upiQrPayment
                                         ? 'I have paid'
                                         : requiresPayment && paymentChoice === 'online'
                                             ? 'Confirm and pay'
-                                            : 'Confirm ticket'}
+                                            : (!requiresPayment || paymentChoice === 'cash') && !bookingOtpSent
+                                                ? 'Send OTP & Continue'
+                                                : 'Verify OTP & Book'}
                             </button>
                         </div>
                     </section>

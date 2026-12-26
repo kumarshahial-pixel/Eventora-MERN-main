@@ -1,5 +1,6 @@
 import React, { useState, useContext, useEffect, useRef } from 'react';
 import { AuthContext } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { useNavigate, Link } from 'react-router-dom';
 import { FiEye, FiEyeOff } from 'react-icons/fi';
 
@@ -22,6 +23,7 @@ const Login = () => {
     const isStrongPassword = (value) => /^(?=(?:.*[A-Za-z]){2})(?=(?:.*\d){2})(?=.*[@#$]).{6,}$/.test(value);
 
     const { login, googleLogin, verifyOTP, forgotPassword, verifyResetOTP, resetPassword } = useContext(AuthContext);
+    const { showToast } = useToast();
     const navigate = useNavigate();
 
     useEffect(() => {
@@ -69,17 +71,21 @@ const Login = () => {
             const cleanEmail = email.trim().toLowerCase();
             if (!showOTP) {
                 const data = await login(cleanEmail, password);
+                showToast(`Welcome back, ${data.name}!`, 'success');
                 if (data.role === 'admin') navigate('/admin');
                 else navigate('/dashboard');
             } else {
                 const data = await verifyOTP(cleanEmail, otp);
+                showToast('Account verified! Welcome to Eventora.', 'success');
                 if (data.role === 'admin') navigate('/admin');
                 else navigate('/dashboard');
             }
         } catch (err) {
             if (err.needsVerification) {
                 setShowOTP(true);
-                setError('Account not verified. A new OTP has been sent to your email.');
+                setError(err.devOtp
+                    ? `Account not verified. Dev OTP: ${err.devOtp}`
+                    : 'Account not verified. A new OTP has been sent to your email.');
             } else {
                 setError(err.message || err);
             }

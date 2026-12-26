@@ -23,7 +23,23 @@ const EventDetail = () => {
         fetchEvent();
     }, [id]);
 
-    if (loading) return <div className="py-24 text-center text-sm font-semibold text-gray-600">Loading event...</div>;
+    if (loading) {
+        return (
+            <div className="mx-auto max-w-6xl animate-pulse space-y-6 py-6">
+                <div className="h-5 w-32 rounded bg-slate-200" />
+                <div className="h-80 w-full rounded-2xl bg-slate-200" />
+                <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
+                    <div className="space-y-4 rounded-2xl bg-white p-6">
+                        <div className="h-4 w-28 rounded bg-slate-200" />
+                        <div className="h-8 w-1/2 rounded bg-slate-200" />
+                        <div className="h-24 w-full rounded bg-slate-200" />
+                    </div>
+                    <div className="h-72 rounded-2xl bg-white p-6" />
+                </div>
+            </div>
+        );
+    }
+
     if (!event) return <div className="py-24 text-center text-sm font-semibold text-red-700">{error || 'Event not found.'}</div>;
 
     const eventSlots = event.slots?.length ? event.slots : [{ date: event.date, availableSeats: event.availableSeats }];
@@ -88,7 +104,7 @@ const EventDetail = () => {
                     <Link to={`/events/${id}/book`} aria-disabled={isSoldOut} className={`eventora-event-book-link${isSoldOut ? ' is-disabled' : ''}`}>
                         {isSoldOut ? 'Sold out' : <>Choose your seats <FaArrowRight aria-hidden="true" /></>}
                     </Link>
-                    <p className="eventora-event-panel-note">Secure checkout · Instant confirmation</p>
+                    <p className="eventora-event-panel-note">Secure checkout · Instant OTP verification</p>
                 </aside>
             </div>
         </div>

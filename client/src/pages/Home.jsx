@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FaCalendarAlt, FaMapMarkerAlt, FaMusic, FaStar } from 'react-icons/fa';
-import { FiChevronLeft, FiChevronRight, FiSearch, FiX } from 'react-icons/fi';
+import { FaCalendarAlt, FaChair, FaMapMarkerAlt, FaMusic, FaStar } from 'react-icons/fa';
+import { FiArrowRight, FiChevronLeft, FiChevronRight, FiSearch, FiX } from 'react-icons/fi';
 import api from '../utils/axios';
 
 const getHeroImageUrl = (image) => {
@@ -17,6 +17,22 @@ const getHeroImageUrl = (image) => {
     }
 };
 
+const EventCardSkeleton = () => (
+    <div className="flex flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm animate-pulse">
+        <div className="aspect-[16/10] w-full bg-slate-200" />
+        <div className="flex flex-1 flex-col gap-3 p-5">
+            <div className="h-3 w-20 rounded bg-slate-200" />
+            <div className="h-6 w-3/4 rounded bg-slate-200" />
+            <div className="h-4 w-1/2 rounded bg-slate-200" />
+            <div className="h-4 w-2/3 rounded bg-slate-200" />
+            <div className="mt-2 border-t border-slate-100 pt-3 flex justify-between">
+                <div className="h-4 w-24 rounded bg-slate-200" />
+                <div className="h-4 w-20 rounded bg-slate-200" />
+            </div>
+        </div>
+    </div>
+);
+
 const Home = () => {
     const [events, setEvents] = useState([]);
     const [slideIndex, setSlideIndex] = useState(0);
@@ -24,6 +40,8 @@ const Home = () => {
     const [error, setError] = useState('');
     const [searchText, setSearchText] = useState('');
     const [searchTerm, setSearchTerm] = useState('');
+    const [selectedCategory, setSelectedCategory] = useState('All');
+    const [priceFilter, setPriceFilter] = useState('all');
 
     useEffect(() => {
         const fetchEvents = async () => {
@@ -41,13 +59,25 @@ const Home = () => {
         fetchEvents();
     }, []);
 
+    const categories = useMemo(() => {
+        const unique = [...new Set(events.map((event) => event.category).filter(Boolean))].sort();
+        return ['All', ...unique];
+    }, [events]);
+
     const eventsWithImages = events.filter((event) => event.image);
     const featuredEvents = [
         ...eventsWithImages.filter((event) => /music|concert|festival|entertainment|celebration/i.test(event.category || '')),
         ...eventsWithImages.filter((event) => !/music|concert|festival|entertainment|celebration/i.test(event.category || ''))
     ];
     const featuredEvent = featuredEvents.length ? featuredEvents[slideIndex % featuredEvents.length] : null;
+
     const filteredEvents = events.filter((event) => {
+        const matchesCategory = selectedCategory === 'All' || event.category === selectedCategory;
+        const matchesPrice =
+            priceFilter === 'all' ||
+            (priceFilter === 'free' && Number(event.ticketPrice) === 0) ||
+            (priceFilter === 'paid' && Number(event.ticketPrice) > 0);
+        if (!matchesCategory || !matchesPrice) return false;
         if (!searchTerm) return true;
         const eventText = [event.title, event.category, event.location, event.description]
             .filter(Boolean)
@@ -75,6 +105,13 @@ const Home = () => {
         document.getElementById('event-list')?.scrollIntoView({ behavior: 'smooth' });
     };
 
+    const clearFilters = () => {
+        setSearchText('');
+        setSearchTerm('');
+        setSelectedCategory('All');
+        setPriceFilter('all');
+    };
+
     return (
         <div className="eventora-home">
             <section id="top" className="eventora-home-hero" aria-label="Discover events">
@@ -89,7 +126,10 @@ const Home = () => {
                             id="event-search"
                             type="search"
                             value={searchText}
-                            onChange={(inputEvent) => setSearchText(inputEvent.target.value)}
+                            onChange={(inputEvent) => {
+                                setSearchText(inputEvent.target.value);
+                                setSearchTerm(inputEvent.target.value.trim().toLowerCase());
+                            }}
                             placeholder="Search events or venues"
                         />
                         {searchText && (
@@ -144,50 +184,147 @@ const Home = () => {
             </section>
 
             <div className="eventora-home-content">
-            <section id="event-list" className="mb-16 scroll-mt-8">
-                <div className="mb-6 flex items-end justify-between gap-4 border-b border-gray-200 pb-5">
-                    <div>
-                        <p className="text-xs font-bold uppercase tracking-widest text-teal-800">On the calendar</p>
-                        <h2 className="mt-2 text-3xl font-bold text-gray-950 sm:text-4xl">Explore events</h2>
+                <section id="event-list" className="mb-16 scroll-mt-8">
+                    <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-gray-200 pb-5">
+                        <div>
+                            <p className="text-xs font-bold uppercase tracking-widest text-teal-800">On the calendar</p>
+                            <h2 className="mt-2 text-3xl font-bold text-gray-950 sm:text-4xl">Explore events</h2>
+                        </div>
+                        <div className="flex items-center gap-3">
+                            <div className="inline-flex rounded-lg border border-gray-200 bg-white p-1 shadow-sm">
+                                {[
+                                    { id: 'all', label: 'All' },
+                                    { id: 'free', label: 'Free' },
+                                    { id: 'paid', label: 'Paid' }
+                                ].map((option) => (
+                                    <button
+                                        key={option.id}
+                                        type="button"
+                                        onClick={() => setPriceFilter(option.id)}
+                                        className={`rounded-md px-3 py-1.5 text-xs font-bold transition ${
+                                            priceFilter === option.id
+                                                ? 'bg-gray-900 text-white'
+                                                : 'text-gray-600 hover:text-gray-900'
+                                        }`}
+                                    >
+                                        {option.label}
+                                    </button>
+                                ))}
+                            </div>
+                            <span className="text-sm font-semibold text-gray-500">
+                                {filteredEvents.length} {filteredEvents.length === 1 ? 'event' : 'events'}
+                            </span>
+                        </div>
                     </div>
-                    <span className="pb-1 text-sm font-semibold text-gray-500">{filteredEvents.length} {filteredEvents.length === 1 ? 'event' : 'events'}</span>
-                </div>
 
-                {loading ? (
-                    <div className="py-16 text-center text-sm font-semibold text-gray-500">Finding events...</div>
-                ) : error ? (
-                    <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-8 text-center text-sm text-red-700">{error}</div>
-                ) : filteredEvents.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-12 text-center">
-                        <p className="font-semibold text-gray-800">{searchTerm ? `No events found for "${searchText.trim()}".` : 'No events are available right now.'}</p>
-                        {searchTerm && <button type="button" onClick={() => { setSearchText(''); setSearchTerm(''); }} className="mt-3 text-sm font-bold text-rose-600 hover:text-rose-700">Clear search</button>}
-                    </div>
-                ) : (
-                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                        {filteredEvents.map((event) => {
-                            return (
-                                <article key={event._id} className="group flex min-w-0 flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm transition duration-200 hover:-translate-y-1 hover:border-rose-300 hover:shadow-lg">
-                                    <Link to={`/events/${event._id}`} className="relative block aspect-[4/3] overflow-hidden bg-gray-100" aria-label={`View ${event.title}`}>
-                                        {event.image ? <img src={event.image} alt={event.title} className="h-full w-full object-cover transition duration-500 group-hover:scale-105" /> : <div className="flex h-full w-full items-center justify-center bg-gray-200 text-sm font-bold uppercase tracking-widest text-gray-500">{event.category || 'Event'}</div>}
-                                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-gray-950/95 via-gray-950/55 to-transparent px-5 pb-5 pt-16 text-white">
-                                            <h3 className="line-clamp-2 text-xl font-bold leading-snug">{event.title}</h3>
+                    {/* Category Filter Pills */}
+                    {categories.length > 1 && (
+                        <div className="mb-7 flex flex-wrap gap-2" role="group" aria-label="Filter events by category">
+                            {categories.map((category) => (
+                                <button
+                                    key={category}
+                                    type="button"
+                                    onClick={() => setSelectedCategory(category)}
+                                    className={`rounded-full border px-4 py-1.5 text-xs font-bold transition ${
+                                        selectedCategory === category
+                                            ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
+                                            : 'border-gray-200 bg-white text-gray-700 hover:border-teal-300 hover:text-teal-800'
+                                    }`}
+                                >
+                                    {category}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+
+                    {loading ? (
+                        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                            {Array.from({ length: 6 }).map((_, index) => (
+                                <EventCardSkeleton key={index} />
+                            ))}
+                        </div>
+                    ) : error ? (
+                        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-8 text-center text-sm text-red-700">{error}</div>
+                    ) : filteredEvents.length === 0 ? (
+                        <div className="rounded-xl border border-dashed border-gray-300 bg-white px-4 py-14 text-center">
+                            <p className="text-base font-semibold text-gray-800">
+                                {searchTerm
+                                    ? `No events found for "${searchText.trim()}".`
+                                    : 'No events match your current filters.'}
+                            </p>
+                            <button
+                                type="button"
+                                onClick={clearFilters}
+                                className="mt-4 inline-flex items-center rounded-lg bg-gray-900 px-4 py-2 text-sm font-bold text-white transition hover:bg-black"
+                            >
+                                Reset filters
+                            </button>
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                            {filteredEvents.map((event) => {
+                                const seatsLeft = event.slots?.length
+                                    ? (event.slots.find((slot) => slot.availableSeats > 0) || event.slots[0]).availableSeats
+                                    : event.availableSeats;
+                                return (
+                                    <article
+                                        key={event._id}
+                                        className="group flex min-w-0 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm transition duration-200 hover:-translate-y-1 hover:border-teal-300 hover:shadow-xl"
+                                    >
+                                        <Link to={`/events/${event._id}`} className="relative block aspect-[16/10] overflow-hidden bg-gray-100" aria-label={`View ${event.title}`}>
+                                            {event.image ? (
+                                                <img src={event.image} alt={event.title} className="h-full w-full object-cover transition duration-500 group-hover:scale-105" />
+                                            ) : (
+                                                <div className="flex h-full w-full items-center justify-center bg-gray-200 text-sm font-bold uppercase tracking-widest text-gray-500">
+                                                    {event.category || 'Event'}
+                                                </div>
+                                            )}
+                                            <span className="absolute left-3 top-3 rounded-full bg-gray-950/80 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-white backdrop-blur-sm">
+                                                {event.category || 'Event'}
+                                            </span>
+                                            <span className="absolute right-3 top-3 rounded-lg bg-white px-3 py-1 text-xs font-extrabold text-gray-900 shadow">
+                                                {Number(event.ticketPrice) === 0 ? 'Free' : `₹${event.ticketPrice}`}
+                                            </span>
+                                            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-gray-950/90 via-gray-950/45 to-transparent px-5 pb-4 pt-14 text-white">
+                                                <h3 className="line-clamp-2 text-lg font-bold leading-snug">{event.title}</h3>
+                                            </div>
+                                        </Link>
+                                        <div className="flex flex-1 flex-col justify-between p-5">
+                                            <div className="space-y-2 text-sm text-gray-600">
+                                                <p className="flex items-center gap-2 font-medium text-gray-800">
+                                                    <FaCalendarAlt className="shrink-0 text-teal-700" aria-hidden="true" />
+                                                    <span>{new Date(event.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                                                </p>
+                                                <p className="flex items-start gap-2">
+                                                    <FaMapMarkerAlt className="mt-0.5 shrink-0 text-rose-600" aria-hidden="true" />
+                                                    <span className="line-clamp-1">{event.location}</span>
+                                                </p>
+                                            </div>
+                                            <div className="mt-4 flex items-center justify-between border-t border-gray-100 pt-3.5 text-sm">
+                                                <span className={`inline-flex items-center gap-1.5 font-semibold ${seatsLeft > 0 ? 'text-emerald-700' : 'text-red-600'}`}>
+                                                    <FaChair className="text-xs" aria-hidden="true" />
+                                                    {seatsLeft > 0 ? `${seatsLeft} seats left` : 'Sold out'}
+                                                </span>
+                                                <Link
+                                                    to={`/events/${event._id}`}
+                                                    className="inline-flex items-center gap-1 font-bold text-teal-800 transition group-hover:text-teal-600"
+                                                >
+                                                    View details <FiArrowRight className="transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                                                </Link>
+                                            </div>
                                         </div>
-                                    </Link>
-                                    <div className="flex min-h-16 items-center gap-2 px-5 py-4 text-base font-medium text-gray-700">
-                                        <FaMapMarkerAlt className="shrink-0 text-rose-600" aria-hidden="true" />
-                                        <span className="line-clamp-2">{event.location}</span>
-                                    </div>
-                                </article>
-                            );
-                        })}
-                    </div>
-                )}
-            </section>
-            <section id="about" className="eventora-home-about">
-                <p className="eventora-home-about-label">About Eventora</p>
-                <h2>Make the calendar<br />something to look forward to.</h2>
-                <p>From the first song to the last encore, find experiences that bring people together.</p>
-            </section>
+                                    </article>
+                                );
+                            })}
+                        </div>
+                    )}
+                </section>
+
+                <section id="about" className="eventora-home-about">
+                    <p className="eventora-home-about-label">About Eventora</p>
+                    <h2>Make the calendar<br />something to look forward to.</h2>
+                    <p>From the first song to the last encore, find experiences that bring people together.</p>
+                </section>
             </div>
         </div>
     );

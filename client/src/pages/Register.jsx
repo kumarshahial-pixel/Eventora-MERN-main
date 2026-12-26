@@ -1,5 +1,6 @@
 import React, { useState, useContext, useEffect } from 'react';
 import { AuthContext } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
 import { useNavigate, Link } from 'react-router-dom';
 import { FiCheck, FiEye, FiEyeOff, FiPlus, FiUser, FiX } from 'react-icons/fi';
 import PhoneInput from 'react-phone-input-2';
@@ -19,6 +20,7 @@ const Register = () => {
     const [confirmPasswordVisible, setConfirmPasswordVisible] = useState(false);
     const [otp, setOtp] = useState('');
     const [showOTP, setShowOTP] = useState(false);
+    const [devOtpHint, setDevOtpHint] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
@@ -31,6 +33,7 @@ const Register = () => {
     ];
 
     const { register, verifyOTP } = useContext(AuthContext);
+    const { showToast } = useToast();
     const navigate = useNavigate();
 
     useEffect(() => {
@@ -85,11 +88,18 @@ const Register = () => {
                     throw new Error('Please enter a valid mobile number with its country code');
                 }
 
-                await register(cleanName, cleanEmail, phone, password, confirmPassword, profileImage);
+                const regData = await register(cleanName, cleanEmail, phone, password, confirmPassword, profileImage);
+                if (regData?.devOtp) {
+                    setDevOtpHint(regData.devOtp);
+                    showToast(`Dev OTP generated: ${regData.devOtp}`, 'info');
+                } else {
+                    showToast('Verification OTP sent to your email!', 'success');
+                }
                 setShowOTP(true);
                 setError('');
             } else {
                 await verifyOTP(email.trim().toLowerCase(), otp);
+                showToast('Account verified! Welcome to Eventora.', 'success');
                 navigate('/dashboard');
             }
         } catch (err) {
@@ -111,6 +121,11 @@ const Register = () => {
                 </div>
 
                 <div className="p-6 sm:p-8">
+                    {devOtpHint && showOTP && (
+                        <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900">
+                            Development Mode (SMTP not configured): Your verification OTP is <strong className="tracking-widest">{devOtpHint}</strong>
+                        </div>
+                    )}
                     {error && (
                         <div className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700 shadow-sm">
                             {error}

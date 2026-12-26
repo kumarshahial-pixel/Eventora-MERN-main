@@ -9,18 +9,26 @@ const emailUser = (process.env.EMAIL_USER || '').trim();
 const emailPass = (process.env.EMAIL_PASS || '').replace(/\s+/g, '');
 const emailFromName = (process.env.EMAIL_FROM_NAME || 'Eventora').trim();
 const emailFrom = { name: emailFromName, address: emailUser };
+const isEmailConfigured = Boolean(
+    emailUser &&
+    emailPass &&
+    !emailUser.includes('your_gmail') &&
+    !emailPass.includes('your_16_char')
+);
 
-if (!emailUser || !emailPass) {
-    console.warn('EMAIL_USER or EMAIL_PASS is missing in server/.env. OTP emails will fail until credentials are configured.');
+if (!isEmailConfigured) {
+    console.warn('EMAIL_USER or EMAIL_PASS is not configured in server/.env. Running in dev console OTP fallback mode.');
 }
 
-const transporter = nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-        user: emailUser,
-        pass: emailPass
-    }
-});
+const transporter = isEmailConfigured
+    ? nodemailer.createTransport({
+        service: 'gmail',
+        auth: {
+            user: emailUser,
+            pass: emailPass
+        }
+    })
+    : null;
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({
     '&': '&amp;',
@@ -34,6 +42,11 @@ const sendBookingEmail = async (booking) => {
     try {
         const { userId: user, eventId: event } = booking;
         if (!user?.email || !event) throw new Error('Booking email requires a user and event');
+
+        if (!transporter) {
+            console.log(`[DEV EMAIL] Booking confirmation for ${user.email} - Event: ${event.title} (Ref: ${booking._id})`);
+            return { devFallback: true };
+        }
 
         const eventTitle = event.title || 'Event';
         const seats = booking.selectedSeats?.length ? booking.selectedSeats : [booking.selectedSeat].filter(Boolean);
@@ -66,33 +79,44 @@ const sendBookingEmail = async (booking) => {
         };
         await transporter.sendMail(mailOptions);
         console.log('Booking confirmation email with ticket sent to', user.email);
+        return { devFallback: false };
     } catch (error) {
         console.error('Error sending booking confirmation email:', error);
         throw error;
     }
 };
 
-const sendBookingCancellationEmail = async (booking, { cancelledSeats = [] } = {}) => {
+const sendBookingCancellationEmail = async (booking, { cancelledSeats = [], isRejection = false } = {}) => {
     try {
         const user = booking.userId;
         const event = booking.eventId || {};
         if (!user?.email) throw new Error('Booking cancellation email requires a user email');
+
+        if (!transporter) {
+            console.log(`[DEV EMAIL] Booking ${isRejection ? 'rejection' : 'cancellation'} for ${user.email} - Event: ${event.title || 'Event'} (Ref: ${booking._id})`);
+            return { devFallback: true };
+        }
 
         const eventTitle = event.title || 'Event';
         const seats = booking.selectedSeats?.length ? booking.selectedSeats : [booking.selectedSeat].filter(Boolean);
         const slot = getEventSlot(event, booking.slotDate || event.date);
         const eventDate = booking.slotDate || slot?.date || event.date;
         const eventTime = slot?.startTime ? ` · ${slot.startTime}-${slot.endTime}` : '';
-        const isPartialCancellation = cancelledSeats.length > 0 && booking.status !== 'cancelled';
+        const isPartialCancellation = cancelledSeats.length > 0 && booking.status !== 'cancelled' && booking.status !== 'rejected';
         const cancelledSeatList = cancelledSeats.join(', ');
+        const actionWord = isRejection ? 'Rejected' : 'Cancelled';
         const mailOptions = {
             from: emailFrom,
             replyTo: emailUser,
             to: user.email,
-            subject: isPartialCancellation ? `Tickets Cancelled: ${eventTitle}` : `Booking Cancelled: ${eventTitle}`,
+            subject: isPartialCancellation ? `Tickets Cancelled: ${eventTitle}` : `Booking ${actionWord}: ${eventTitle}`,
             html: `
                 <h2>Hi ${escapeHtml(user.name || 'there')},</h2>
-                <p>${isPartialCancellation ? `Seats ${escapeHtml(cancelledSeatList)} in your booking for <strong>${escapeHtml(eventTitle)}</strong> have been cancelled. Your other seats remain booked.` : `Your booking for <strong>${escapeHtml(eventTitle)}</strong> has been cancelled.`}</p>
+                <p>${isPartialCancellation
+                    ? `Seats ${escapeHtml(cancelledSeatList)} in your booking for <strong>${escapeHtml(eventTitle)}</strong> have been cancelled. Your other seats remain booked.`
+                    : isRejection
+                        ? `Your booking request for <strong>${escapeHtml(eventTitle)}</strong> was rejected by the organizer.`
+                        : `Your booking for <strong>${escapeHtml(eventTitle)}</strong> has been cancelled.`}</p>
                 <p><strong>Event date and time:</strong> ${escapeHtml(eventDate ? `${new Date(eventDate).toLocaleDateString('en-US')}${eventTime}` : 'Not specified')}</p>
                 <p><strong>Location:</strong> ${escapeHtml(event.location || 'Not specified')}</p>
                 <p><strong>${isPartialCancellation ? 'Cancelled seats' : 'Seats'}:</strong> ${escapeHtml(isPartialCancellation ? cancelledSeatList : seats.join(', ') || 'Not assigned')}</p>
@@ -105,7 +129,8 @@ const sendBookingCancellationEmail = async (booking, { cancelledSeats = [] } = {
             `
         };
         await transporter.sendMail(mailOptions);
-        console.log('Booking cancellation email sent to', user.email);
+        console.log(`Booking ${actionWord.toLowerCase()} email sent to`, user.email);
+        return { devFallback: false };
     } catch (error) {
         console.error('Error sending booking cancellation email:', error);
         throw error;
@@ -114,8 +139,12 @@ const sendBookingCancellationEmail = async (booking, { cancelledSeats = [] } = {
 
 const sendOTPEmail = async (userEmail, otp, type) => {
     try {
-        if (!emailUser || !emailPass) {
-            throw new Error('Gmail credentials are missing. Add EMAIL_USER and EMAIL_PASS to server/.env');
+        if (!transporter) {
+            if (process.env.NODE_ENV === 'production') {
+                throw new Error('Gmail credentials are missing. Add EMAIL_USER and EMAIL_PASS to server/.env');
+            }
+            console.log(`\n========================================\n[DEV OTP] ${type} for ${userEmail}: ${otp}\n========================================\n`);
+            return { devFallback: true, otp };
         }
 
         const title = type === 'account_verification'
@@ -147,11 +176,11 @@ const sendOTPEmail = async (userEmail, otp, type) => {
         };
         const info = await transporter.sendMail(mailOptions);
         console.log(`OTP sent to ${userEmail} for ${type}`, info.messageId);
-        return info;
+        return { devFallback: false, info };
     } catch (error) {
         console.error('Error sending OTP email:', error);
         throw error;
     }
 };
 
-module.exports = { sendBookingEmail, sendBookingCancellationEmail, sendOTPEmail };
+module.exports = { sendBookingEmail, sendBookingCancellationEmail, sendOTPEmail, isEmailConfigured };
