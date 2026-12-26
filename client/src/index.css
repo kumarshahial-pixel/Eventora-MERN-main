@@ -1420,13 +1420,17 @@ textarea:focus-visible {
 
   .eventora-attendee-fields {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 8rem 7rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.7rem;
     min-width: 0;
-    padding: 0.75rem;
+    padding: 0.85rem;
     border: 1px solid #e2eae7;
     border-radius: 0.65rem;
     background: #fbfcfc;
+  }
+
+  .eventora-attendee-fields label:first-of-type {
+    grid-column: 1 / -1;
   }
 
   .eventora-attendee-fields legend {

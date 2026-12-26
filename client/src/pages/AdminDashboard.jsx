@@ -248,7 +248,7 @@ const AdminDashboard = () => {
                         <p className="text-xs font-bold uppercase tracking-wider text-teal-700">Admin Console</p>
                         <p className="mt-1 truncate text-sm font-bold text-slate-900">{user?.name}</p>
                     </div>
-                    <nav className="flex flex-row gap-1.5 overflow-x-auto lg:flex-col" aria-label="Admin navigation">
+                    <nav className="flex flex-wrap gap-1.5 lg:flex-col" aria-label="Admin navigation">
                         {[
                             { id: 'overview', label: 'Analytics Overview', icon: FiBarChart2 },
                             { id: 'events', label: `Manage Events (${events.length})`, icon: FiCalendar },

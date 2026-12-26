@@ -758,20 +758,26 @@ const BookingPage = () => {
                             </div>
 
                             {(!requiresPayment || paymentChoice === 'cash') && (
-                                <div className="mt-4 rounded-xl border border-teal-200 bg-teal-50/70 p-4">
+                                <div className="mt-3 rounded-xl border border-teal-200 bg-teal-50/70 p-3.5">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <div>
                                             <p className="text-xs font-bold uppercase tracking-wider text-teal-800">2FA Email Verification</p>
-                                            <p className="text-xs text-slate-600">Verify with a 6-digit OTP to submit your booking request.</p>
+                                            <p className="text-xs text-slate-600">
+                                                {bookingOtpSent
+                                                    ? 'Enter the 6-digit OTP to submit your booking.'
+                                                    : 'Click "Send OTP & Continue" below to receive your 6-digit verification code.'}
+                                            </p>
                                         </div>
-                                        <button
-                                            type="button"
-                                            onClick={handleSendBookingOTP}
-                                            disabled={bookingOtpLoading}
-                                            className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-60"
-                                        >
-                                            {bookingOtpLoading ? 'Sending...' : bookingOtpSent ? 'Resend OTP' : 'Send OTP'}
-                                        </button>
+                                        {bookingOtpSent && (
+                                            <button
+                                                type="button"
+                                                onClick={handleSendBookingOTP}
+                                                disabled={bookingOtpLoading}
+                                                className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-teal-800 disabled:opacity-60"
+                                            >
+                                                {bookingOtpLoading ? 'Sending...' : 'Resend OTP'}
+                                            </button>
+                                        )}
                                     </div>
                                     {devOtpHint && (
                                         <p className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900">
@@ -779,8 +785,8 @@ const BookingPage = () => {
                                         </p>
                                     )}
                                     {bookingOtpSent && (
-                                        <div className="mt-3">
-                                            <label htmlFor="booking-otp-input" className="block text-xs font-bold text-slate-700 mb-1">Enter 6-digit OTP</label>
+                                        <div className="mt-2.5">
+                                            <label htmlFor="booking-otp-input" className="mb-1 block text-xs font-bold text-slate-700">Enter 6-digit OTP</label>
                                             <input
                                                 id="booking-otp-input"
                                                 type="text"
