@@ -17,9 +17,44 @@
 
 ## 📖 Project Overview
 
-**Eventora** is a production-ready MERN stack event discovery and ticket booking platform designed with role-based access control, atomic seat reservation, two-factor Email OTP verification, PDF e-ticket generation, and real-time administrative analytics.
+**Eventora** is a full-stack MERN (MongoDB, Express.js, React, Node.js) event discovery and ticket booking platform built with role-based access control, atomic seat reservation, two-factor Email OTP verification, PDF e-ticket generation, and real-time administrative analytics.
 
-Users can browse events by category or price, select specific seats across tiered categories (`Premium`, `VIP`, `Regular`), verify their booking with a 6-digit Email OTP, track approval status (`Pending`, `Confirmed`, `Rejected`, `Cancelled`), and download PDF tickets. Admins can create/edit/delete events, approve or reject booking requests, manually update payment status, and monitor live revenue analytics.
+Users can browse events by category or price, select specific seats across tiered categories (`Premium`, `VIP`, `Regular`), verify their booking with a 6-digit Email OTP, track approval status (`Pending`, `Confirmed`, `Rejected`, `Cancelled`), and download PDF tickets. Admins can create, edit, and delete events, approve or reject booking requests, manually update payment status, and monitor live revenue analytics.
+
+---
+
+## 📸 Application Screenshots
+
+> **Note:** All screenshots below were captured from the **local development environment** (`http://localhost:5173` frontend + `http://localhost:5000` backend). To view and interact with the live application, follow the [Installation & Local Setup](#️-installation--local-setup) instructions below.
+
+### 1. Homepage & Hero Section
+![Eventora Homepage](docs/screenshots/homepage.png)
+
+### 2. All Events & Filters
+![Eventora Events Page](docs/screenshots/events.png)
+
+### 3. Login & Authentication
+![Eventora Login Page](docs/screenshots/login.png)
+
+### 4. Event Details Page
+![Eventora Event Details](docs/screenshots/event-details.png)
+
+### 5. Interactive Seat Selection & Booking Page
+![Eventora Booking Page](docs/screenshots/booking.png)
+
+### 6. User Dashboard
+![Eventora User Dashboard](docs/screenshots/user-dashboard.png)
+
+### 7. My Bookings Page
+![Eventora My Bookings](docs/screenshots/my-bookings.png)
+
+### 8. Admin Analytics & Management Dashboard
+![Eventora Admin Dashboard](docs/screenshots/admin-dashboard.png)
+
+### 9. Mobile Responsive Views
+| Mobile Homepage (`390x844`) | Mobile Admin Dashboard (`390x844`) |
+| :---: | :---: |
+| ![Mobile Homepage](docs/screenshots/mobile-homepage.png) | ![Mobile Admin Dashboard](docs/screenshots/mobile-admin.png) |
 
 ---
 
@@ -31,17 +66,17 @@ Users can browse events by category or price, select specific seats across tiere
 - **Role-Based Access Control (RBAC)**: Strict `user` and `admin` permissions enforced on backend routes.
 - **Security Hardening**: `helmet` HTTP headers, `express-rate-limit` on auth/OTP endpoints, CORS origin allowlisting, and input validation.
 
-### 🎫 User Experience & Booking Flow
-- **Event Discovery**: Search by title, venue, category, or description; filter by category pills and Free/Paid toggle.
-- **Interactive Seat Map & Multi-Slot Scheduling**: Choose event date/time slots and select individual or group seats across `Premium`, `VIP`, and `Regular` tiers.
-- **Anti-Overbooking & Duplicate Prevention**: Atomic seat reservation in MongoDB prevents double-booking and overbooking under concurrent requests.
-- **Booking Lifecycle**: Bookings enter `Pending` for organizer review, move to `Confirmed` or `Rejected`, and support full or partial seat cancellation with automatic seat restoration.
-- **PDF E-Tickets & Email Notifications**: Automated confirmation and cancellation emails via Nodemailer with downloadable `pdfkit` e-ticket PDFs.
+### 🎫 Booking Workflow
+1. User browses events on the Homepage or User Dashboard and opens an Event Details page.
+2. User selects an event date/time slot, chooses seats across `Premium`, `VIP`, or `Regular` tiers, and enters attendee details.
+3. User clicks **Send OTP & Continue**, receives a 6-digit Email OTP, and verifies it to submit the booking (`pending` status, with seats atomically reserved to prevent overbooking or duplicate bookings).
+4. Admin reviews the request in the Admin Dashboard and **Approves** (`Paid` or `Unpaid`) or **Rejects** (automatically restoring seats).
+5. Upon confirmation, the user receives an automated confirmation email with an attached PDF e-ticket and can also download the PDF from **My Bookings**.
 
-### 📊 Admin Dashboard & Analytics
+### 📊 Admin Functionality
 - **Live Analytics**: Real-time KPIs for **Total Events**, **Pending Bookings**, **Confirmed Bookings**, **Total Revenue**, and **Paid Clients**.
-- **Event Management**: Create, edit, and delete events with multi-day recurring slots and custom seat-type pricing.
-- **Booking & Payment Controls**: Approve (`Paid` / `Unpaid`), Reject (automatically restores seats), and toggle payment status (`Mark as Paid` / `Mark as Not Paid`).
+- **Event CRUD**: Create, edit, and delete events with multi-day recurring slots and custom seat-type pricing.
+- **Booking & Payment Controls**: Approve (`Paid` / `Unpaid`), Reject (restores reserved seats), and toggle payment status (`Mark as Paid` / `Mark as Not Paid`).
 
 ---
 
@@ -82,7 +117,7 @@ Express.js REST API (Helmet + CORS + Rate Limiter)
 
 ---
 
-## 📡 API Endpoints
+## 📡 API Documentation
 
 ### Auth (`/api/auth`)
 | Method | Endpoint | Access | Description |
@@ -161,7 +196,7 @@ npm run install:all
 npm run seed --prefix server
 ```
 
-### 4. Run Locally
+### 4. Run Frontend & Backend Locally
 ```bash
 npm run dev
 ```
@@ -175,22 +210,6 @@ npm run dev
 
 ---
 
-## 🚀 Deployment Guide
-
-1. **Database**: Create a free M0 cluster on [MongoDB Atlas](https://www.mongodb.com/cloud/atlas), whitelist access, and copy your `MONGO_URI`.
-2. **Backend (Render / Railway)**:
-   - Root directory: `server`
-   - Build command: `npm install --legacy-peer-deps`
-   - Start command: `npm start`
-   - Add all `server/.env` variables (`NODE_ENV=production`, `MONGO_URI`, `JWT_SECRET`, `CLIENT_URL`, `EMAIL_USER`, `EMAIL_PASS`).
-3. **Frontend (Vercel / Netlify)**:
-   - Root directory: `client`
-   - Build command: `npm run build`
-   - Output directory: `dist`
-   - Set `VITE_API_URL` to your deployed backend URL (e.g., `https://your-api.onrender.com/api`).
-
----
-
 ## 📁 Project Structure
 
 ```text
@@ -201,7 +220,10 @@ Eventora-MERN-main/
 │   │   ├── context/         # AuthContext, ToastContext
 │   │   ├── pages/           # Home, EventDetail, BookingPage, UserDashboard, AdminDashboard, etc.
 │   │   └── utils/           # Axios instance, slot formatters
+│   ├── vercel.json          # Vercel SPA routing config
 │   └── .env.example
+├── docs/
+│   └── screenshots/         # Local development screenshots
 ├── server/                  # Node.js + Express + MongoDB backend
 │   ├── controllers/         # authController, eventController, bookingController
 │   ├── middleware/          # JWT protect/admin, Multer upload
@@ -215,8 +237,27 @@ Eventora-MERN-main/
 ├── Eventora_Postman_Collection.json
 ├── LICENSE
 ├── package.json
+├── render.yaml              # Render backend deployment blueprint
 └── README.md
 ```
+
+---
+
+## 🔮 Future Improvements
+- Live cloud deployment on Render (backend) + Vercel (frontend) with MongoDB Atlas.
+- Real-time seat lock updates via WebSockets (`Socket.io`).
+- QR code ticket check-in scanner for event organizers at venue gates.
+- Automated unit and integration test suite with Jest & Supertest.
+
+---
+
+## 👨‍💻 About the Developer
+
+- **Name**: Shahil Kumar
+- **Role**: Full-Stack MERN Stack Developer
+- **GitHub**: [https://github.com/kumarshahial-pixel](https://github.com/kumarshahial-pixel)
+- **Email**: [kumarshahial@gmail.com](mailto:kumarshahial@gmail.com)
+- **Mobile**: 7482933897
 
 ---
 

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FaCalendarAlt, FaChair, FaMapMarkerAlt, FaMusic, FaStar } from 'react-icons/fa';
+import { FaCalendarAlt, FaChair, FaEnvelope, FaGithub, FaMapMarkerAlt, FaMusic, FaPhoneAlt, FaStar } from 'react-icons/fa';
 import { FiArrowRight, FiChevronLeft, FiChevronRight, FiSearch, FiX } from 'react-icons/fi';
 import api from '../utils/axios';
 
@@ -324,6 +324,81 @@ const Home = () => {
                     <p className="eventora-home-about-label">About Eventora</p>
                     <h2>Make the calendar<br />something to look forward to.</h2>
                     <p>From the first song to the last encore, find experiences that bring people together.</p>
+                </section>
+
+                <section id="developer" className="mt-14 mb-8" aria-labelledby="developer-heading">
+                    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition duration-300 hover:shadow-lg">
+                        <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_1.85fr]">
+                            <div className="relative flex flex-col justify-between bg-gradient-to-br from-[#1b082b] via-[#172a35] to-[#0f766e] p-8 text-white">
+                                <div>
+                                    <p className="text-xs font-bold uppercase tracking-[0.2em] text-teal-300">Meet the Developer</p>
+                                    <div className="mt-5 flex items-center gap-4">
+                                        <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white/10 text-2xl font-black tracking-wider text-white shadow-inner backdrop-blur-sm">
+                                            SK
+                                        </div>
+                                        <div>
+                                            <h2 id="developer-heading" className="text-2xl font-extrabold tracking-tight text-white">Shahil Kumar</h2>
+                                            <p className="mt-0.5 text-sm font-semibold text-teal-200">Full-Stack MERN Stack Developer</p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <p className="mt-6 text-sm leading-relaxed text-slate-200">
+                                    Designed and engineered Eventora with MongoDB, Express.js, React, Node.js, Tailwind CSS, JWT authentication, and Email OTP verification.
+                                </p>
+                            </div>
+
+                            <div className="flex flex-col justify-between p-6 sm:p-8">
+                                <div>
+                                    <h3 className="text-lg font-bold text-slate-900">Get in Touch</h3>
+                                    <p className="mt-1 text-sm text-slate-600">
+                                        Open to software development opportunities, full-stack collaborations, and technical discussions.
+                                    </p>
+                                    <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                        <a
+                                            href="https://github.com/kumarshahial-pixel"
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 transition hover:-translate-y-0.5 hover:border-slate-900 hover:bg-white hover:shadow-md"
+                                        >
+                                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white transition group-hover:scale-105">
+                                                <FaGithub className="h-5 w-5" aria-hidden="true" />
+                                            </span>
+                                            <div className="min-w-0">
+                                                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">GitHub</p>
+                                                <p className="truncate text-sm font-bold text-slate-900">kumarshahial-pixel</p>
+                                            </div>
+                                        </a>
+
+                                        <a
+                                            href="mailto:kumarshahial@gmail.com"
+                                            className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 transition hover:-translate-y-0.5 hover:border-teal-600 hover:bg-white hover:shadow-md"
+                                        >
+                                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-700 text-white transition group-hover:scale-105">
+                                                <FaEnvelope className="h-4 w-4" aria-hidden="true" />
+                                            </span>
+                                            <div className="min-w-0">
+                                                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Email</p>
+                                                <p className="truncate text-sm font-bold text-slate-900">kumarshahial@gmail.com</p>
+                                            </div>
+                                        </a>
+
+                                        <a
+                                            href="tel:7482933897"
+                                            className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 transition hover:-translate-y-0.5 hover:border-rose-500 hover:bg-white hover:shadow-md"
+                                        >
+                                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-rose-600 text-white transition group-hover:scale-105">
+                                                <FaPhoneAlt className="h-4 w-4" aria-hidden="true" />
+                                            </span>
+                                            <div className="min-w-0">
+                                                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Mobile</p>
+                                                <p className="truncate text-sm font-bold text-slate-900">7482933897</p>
+                                            </div>
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </section>
             </div>
         </div>
